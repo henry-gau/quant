@@ -127,4 +127,24 @@ def main():
                     time_in_force=TimeInForce.DAY,
                 )
                 trading_client.submit_order(order_data=order_data)
-                positions
+                positions[ticker] = True
+                buying_power -= notional_amount
+                print(f"EXECUTED BUY: ${notional_amount:.2f} of {ticker} (Filed: {date_str}, Executed: {today_str})")
+            except Exception as e:
+                print(f"ERROR placing BUY order for {ticker}: {e}")
+
+        elif action == "SELL":
+            if ticker not in positions:
+                print(f"SKIP SELL: {ticker} not currently held.")
+                continue
+
+            try:
+                trading_client.close_position(ticker)
+                del positions[ticker]
+                print(f"EXECUTED SELL: Liquidated {ticker} (Filed: {date_str}, Executed: {today_str})")
+            except Exception as e:
+                print(f"ERROR closing position for {ticker}: {e}")
+
+
+if __name__ == "__main__":
+    main()
