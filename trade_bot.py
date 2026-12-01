@@ -37,12 +37,13 @@ def main():
     now = datetime.now(timezone.utc)
     today_str = now.strftime("%Y-%m-%d")
 
-    # 2. Fetch the last 3 actual NYSE trading days (automatically bridges weekends & holidays)
+    # 2. Fetch the last 3 actual NYSE trading days and set the oldest valid cutoff date
+    # Using >= oldest_valid_date bridges weekends & holidays (e.g., Sunday filings)
     calendar = trading_client.get_calendar(
         GetCalendarRequest(start=(now - timedelta(days=14)).date(), end=now.date())
     )
-    valid_dates = {day.date.strftime("%Y-%m-%d") for day in calendar[-TRADING_DAY_WINDOW:]}
-    print(f"Active 3-trading-day window: {sorted(valid_dates)}")
+    oldest_valid_date = calendar[-TRADING_DAY_WINDOW].date.strftime("%Y-%m-%d")
+    print(f"Accepting filings on or after: {oldest_valid_date}")
 
     # 3. Load account details and currently open positions
     account = trading_client.get_account()
@@ -73,7 +74,7 @@ def main():
                 del positions[symbol]
                 print(f"60-DAY EXIT: Liquidated {symbol} after {days_held} days held.")
 
-    # 5. Read CSV and resolve only the latest signal per ticker in the 3-trading-day window
+    # 5. Read CSV and resolve only the latest signal per ticker on or after oldest_valid_date
     if not os.path.exists(CSV_FILE):
         print(f"ERROR: {CSV_FILE} not found.")
         return
@@ -89,7 +90,7 @@ def main():
             ticker = row[1].strip().upper()
             action = row[2].strip().upper()
 
-            if date_str not in valid_dates or action not in {"BUY", "SELL"}:
+            if date_str < oldest_valid_date or action not in {"BUY", "SELL"}:
                 continue
 
             # Keep the most recent filing date; on same-day ties, SELL overrides BUY
@@ -101,7 +102,7 @@ def main():
                     latest_signals[ticker] = (date_str, action)
 
     if not latest_signals:
-        print("No actionable signals found in the current 3-trading-day window.")
+        print("No actionable signals found in the current window.")
         return
 
     # 6. Execute resolved signals
@@ -123,28 +124,4 @@ def main():
                 order_data = MarketOrderRequest(
                     symbol=ticker,
                     notional=notional_amount,
-                    side=OrderSide.BUY,
-                    time_in_force=TimeInForce.DAY,
-                )
-                trading_client.submit_order(order_data=order_data)
-                positions[ticker] = True
-                buying_power -= notional_amount
-                print(f"EXECUTED BUY: ${notional_amount:.2f} of {ticker} (Filed: {date_str}, Executed: {today_str})")
-            except Exception as e:
-                print(f"ERROR placing BUY order for {ticker}: {e}")
-
-        elif action == "SELL":
-            if ticker not in positions:
-                print(f"SKIP SELL: {ticker} not currently held.")
-                continue
-
-            try:
-                trading_client.close_position(ticker)
-                del positions[ticker]
-                print(f"EXECUTED SELL: Liquidated {ticker} (Filed: {date_str}, Executed: {today_str})")
-            except Exception as e:
-                print(f"ERROR closing position for {ticker}: {e}")
-
-
-if __name__ == "__main__":
-    main()
+                    side=OrderSide.
